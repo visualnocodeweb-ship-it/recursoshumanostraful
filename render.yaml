@@ -18,3 +18,12 @@ services:
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn main:app --host 0.0.0.0 --port 10000
+    envVars:
+      - key: AUTO_SEND_CERTIFICADOS
+        value: "true"
+      - key: AUTO_SEND_INTERVAL_SECONDS
+        value: "180"
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false

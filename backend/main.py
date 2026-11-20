@@ -1,9 +1,13 @@
 
 # ... (Previous code remains unchanged until imports)
 
+import asyncio
 import os
 import json
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 from fastapi.responses import RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from google.oauth2 import service_account
@@ -97,6 +101,248 @@ RESEND_FROM_EMAIL = os.getenv("RESEND_FROM_EMAIL")
 if RESEND_API_KEY:
     resend.api_key = RESEND_API_KEY
 
+# Envío automático solo de certificados médicos.
+# La primera vez guarda la última fila ya existente y no la reenvía.
+SPREADSHEET_ID = "1VohQVfx1rmnV8nkT3cxQdx996bj0BkeLovAmqYZXuMA"
+CERTIFICADO_SHEET = "certificado_medico"
+CERTIFICADO_RANGE = "certificado_medico!A1:J"
+CERTIFICADO_DRIVE_FOLDER_ID = "1-VzmLOGyhuWp9d26VcxOdI1JL8q7c5bG"
+CERTIFICADO_STATUS_COLUMN = "J"
+CERTIFICADO_STATUS_INDEX = 9
+AUTO_SEND_STATE_RANGE = "auto_envio_certificados!A1"
+AUTO_SEND_ENABLED = os.getenv("AUTO_SEND_CERTIFICADOS", "true").strip().lower() in ("1", "true", "yes", "si", "sí")
+AUTO_SEND_INTERVAL_SECONDS = int(os.getenv("AUTO_SEND_INTERVAL_SECONDS", "180"))
+CERTIFICADO_DESTINO_EMAILS = [
+    email.strip()
+    for email in os.getenv(
+        "CERTIFICADO_DESTINO_EMAIL",
+        "saludocupacional.as@gmail.com,adm.comisiondefomentovt30@gmail.com",
+    ).split(",")
+    if email.strip()
+]
+
+
+def _header_index(headers: list, options: tuple[str, ...]) -> int | None:
+    lowered = [str(header).strip().lower() for header in headers]
+    for option in options:
+        if option in lowered:
+            return lowered.index(option)
+    return None
+
+
+def _cell(row_values: list, index: int | None) -> str:
+    if index is None or index >= len(row_values) or row_values[index] is None:
+        return ""
+    return str(row_values[index]).strip()
+
+
+def list_pdfs_in_folder(folder_id: str) -> dict:
+    """Lista todos los PDF de una carpeta, recorriendo las páginas de Drive."""
+    pdf_name_to_id_map = {}
+    page_token = None
+    while True:
+        response = drive_service.files().list(
+            q=f"'{folder_id}' in parents and mimeType = 'application/pdf' and trashed = false",
+            spaces="drive",
+            fields="nextPageToken, files(id, name)",
+            pageSize=1000,
+            pageToken=page_token,
+        ).execute()
+        for file in response.get("files", []):
+            pdf_name_to_id_map[file["name"].lower()] = file["id"]
+        page_token = response.get("nextPageToken")
+        if not page_token:
+            break
+    return pdf_name_to_id_map
+
+
+def deliver_pdf_email(
+    pdf_drive_id: str,
+    recipient_email: str | list[str],
+    subject: str,
+    body_text: str,
+    filename: str,
+    sheet_row_number: int,
+    sheet_name: str,
+    update_column_letter: str,
+) -> str:
+    """Descarga el PDF, lo envía con Resend y marca la fila como Enviado."""
+    if not RESEND_API_KEY or not RESEND_FROM_EMAIL:
+        raise RuntimeError("Faltan RESEND_API_KEY o RESEND_FROM_EMAIL.")
+    if drive_service is None or sheet_service is None:
+        raise RuntimeError("Google Drive o Google Sheets no están inicializados.")
+
+    file_content = drive_service.files().get_media(fileId=pdf_drive_id).execute()
+    encoded_file = base64.b64encode(file_content).decode("utf-8")
+
+    email_result = resend.Emails.send({
+        "from": RESEND_FROM_EMAIL,
+        "to": recipient_email,
+        "subject": subject,
+        "html": "<p>" + body_text.replace("\n", "<br>") + "</p>",
+        "attachments": [
+            {
+                "filename": filename,
+                "content": encoded_file,
+            }
+        ],
+    })
+
+    if not email_result or not email_result.get("id"):
+        raise RuntimeError("Respuesta inesperada de Resend.")
+
+    sheet_service.spreadsheets().values().update(
+        spreadsheetId=SPREADSHEET_ID,
+        range=f"{sheet_name}!{update_column_letter}{sheet_row_number}",
+        valueInputOption="USER_ENTERED",
+        body={"values": [["Enviado"]]},
+    ).execute()
+    return email_result.get("id")
+
+
+def _ensure_auto_send_sheet():
+    metadata = sheet_service.spreadsheets().get(spreadsheetId=SPREADSHEET_ID).execute()
+    titles = [sheet["properties"]["title"] for sheet in metadata.get("sheets", [])]
+    if "auto_envio_certificados" in titles:
+        return
+    sheet_service.spreadsheets().batchUpdate(
+        spreadsheetId=SPREADSHEET_ID,
+        body={"requests": [{"addSheet": {"properties": {"title": "auto_envio_certificados"}}}]},
+    ).execute()
+
+
+def _read_auto_send_cursor() -> int | None:
+    try:
+        result = sheet_service.spreadsheets().values().get(
+            spreadsheetId=SPREADSHEET_ID,
+            range=AUTO_SEND_STATE_RANGE,
+        ).execute()
+    except Exception:
+        return None
+    values = result.get("values", [])
+    if not values or not values[0] or not str(values[0][0]).strip().isdigit():
+        return None
+    return int(str(values[0][0]).strip())
+
+
+def _write_auto_send_cursor(row_number: int):
+    _ensure_auto_send_sheet()
+    sheet_service.spreadsheets().values().update(
+        spreadsheetId=SPREADSHEET_ID,
+        range=AUTO_SEND_STATE_RANGE,
+        valueInputOption="RAW",
+        body={"values": [[str(row_number)]]},
+    ).execute()
+
+
+def process_pending_certificados() -> dict:
+    """Envía los certificados médicos nuevos que todavía no figuran como Enviado."""
+    if not AUTO_SEND_ENABLED:
+        print("AUTO: envío automático de certificados desactivado.")
+        return {"status": "disabled"}
+    if not RESEND_API_KEY or not RESEND_FROM_EMAIL:
+        print("AUTO: no se envía nada porque faltan RESEND_API_KEY o RESEND_FROM_EMAIL.")
+        return {"status": "missing_resend_config"}
+    if sheet_service is None or drive_service is None:
+        print("AUTO: Google Sheets o Drive no están inicializados.")
+        return {"status": "google_unavailable"}
+
+    sheet_result = sheet_service.spreadsheets().values().get(
+        spreadsheetId=SPREADSHEET_ID,
+        range=CERTIFICADO_RANGE,
+    ).execute()
+    sheet_values = sheet_result.get("values", [])
+    if len(sheet_values) < 2:
+        print("AUTO: la hoja certificado_medico no tiene filas para enviar.")
+        return {"status": "empty"}
+
+    headers = sheet_values[0]
+    last_sheet_row = len(sheet_values)
+    cursor = _read_auto_send_cursor()
+    if cursor is None:
+        _write_auto_send_cursor(last_sheet_row)
+        print(
+            "AUTO: primera ejecución. Se toma la fila "
+            f"{last_sheet_row} como punto de partida. "
+            "Los certificados ya cargados no se envían; los que se agreguen después, sí."
+        )
+        return {"status": "initialized", "cursor": last_sheet_row}
+
+    name_index = _header_index(headers, ("nombre", "name"))
+    surname_index = _header_index(headers, ("apellido", "surname"))
+    email_index = _header_index(headers, ("email",))
+    id_index = _header_index(headers, ("id",))
+    pdf_name_to_id_map = list_pdfs_in_folder(CERTIFICADO_DRIVE_FOLDER_ID)
+
+    sent = 0
+    pending_pdf = 0
+    errors = 0
+
+    for offset, row_values in enumerate(sheet_values[1:]):
+        sheet_row_number = offset + 2
+        if sheet_row_number <= cursor:
+            continue
+
+        status = _cell(row_values, CERTIFICADO_STATUS_INDEX).lower()
+        if status == "enviado":
+            continue
+
+        nombre = _cell(row_values, name_index)
+        apellido = _cell(row_values, surname_index)
+        email_empleado = _cell(row_values, email_index)
+        pdf_drive_id = find_pdf_drive_id(_cell(row_values, id_index), pdf_name_to_id_map)
+        if not pdf_drive_id:
+            pending_pdf += 1
+            print(f"AUTO: fila {sheet_row_number} todavía no tiene PDF en Drive. Se reintenta.")
+            continue
+
+        persona = f"{nombre} {apellido}".strip() or "empleado"
+        detalle_email = f"\nEmail del empleado: {email_empleado}" if email_empleado else ""
+        try:
+            deliver_pdf_email(
+                pdf_drive_id=pdf_drive_id,
+                recipient_email=CERTIFICADO_DESTINO_EMAILS,
+                subject=f"Certificado médico de {persona}",
+                body_text=(
+                    "Ingresó un certificado médico en la hoja certificado_medico.\n\n"
+                    f"Empleado: {persona}"
+                    f"{detalle_email}\n\n"
+                    "Se adjunta el PDF.\n\n"
+                    "Saludos,\nRecursos Humanos Traful"
+                ),
+                filename=f"Certificado_{nombre}_{apellido}.pdf".replace(" ", "_"),
+                sheet_row_number=sheet_row_number,
+                sheet_name=CERTIFICADO_SHEET,
+                update_column_letter=CERTIFICADO_STATUS_COLUMN,
+            )
+            sent += 1
+            print(f"AUTO: certificado de la fila {sheet_row_number} enviado a {', '.join(CERTIFICADO_DESTINO_EMAILS)}.")
+        except Exception as error:
+            errors += 1
+            print(f"AUTO: error al enviar la fila {sheet_row_number}: {error}")
+
+    print(f"AUTO: ciclo terminado. enviados={sent} sin_pdf={pending_pdf} errores={errors}")
+    return {"status": "ok", "sent": sent, "pending_pdf": pending_pdf, "errors": errors}
+
+
+async def _auto_send_loop():
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await asyncio.to_thread(process_pending_certificados)
+        except Exception as error:
+            print(f"AUTO: falló el ciclo de envío: {error}")
+        await asyncio.sleep(AUTO_SEND_INTERVAL_SECONDS)
+
+
+@app.on_event("startup")
+async def start_certificado_auto_send():
+    if not AUTO_SEND_ENABLED:
+        print("AUTO: envío automático de certificados médicos apagado.")
+        return
+    asyncio.create_task(_auto_send_loop())
+    print(f"AUTO: envío de certificados médicos activo, cada {AUTO_SEND_INTERVAL_SECONDS} segundos.")
+
 
 # Pydantic model for the request body
 class SendPdfEmailRequest(BaseModel):
@@ -126,51 +372,17 @@ async def read_root_test():
 @app.post("/send_pdf_email")
 async def send_pdf_email(request: SendPdfEmailRequest):
     try:
-        # 1. Fetch PDF content from Google Drive
-        request_drive_file = drive_service.files().get_media(fileId=request.pdf_drive_id)
-        file_content = request_drive_file.execute()
-
-        # 2. Encode PDF content to Base64
-        encoded_file = base64.b64encode(file_content).decode('utf-8')
-
-        # 3. Send email using Resend
-        r = resend.Emails.send({
-            "from": RESEND_FROM_EMAIL,
-            "to": request.recipient_email,
-            "subject": request.subject,
-            "html": "<p>" + request.body_text.replace('\n', '<br>') + "</p>",
-            "attachments": [
-                {
-                    "filename": request.filename,
-                    "content": encoded_file,
-                }
-            ]
-        })
-
-
-        if r and r.get('id'): # Resend API typically returns an ID on success
-            # Update Google Sheet
-            spreadsheet_id = "1VohQVfx1rmnV8nkT3cxQdx996bj0BkeLovAmqYZXuMA" # Hardcoded from get_sheet_data
-            range_to_update = f"{request.sheet_name}!{request.update_column_letter}{request.sheet_row_number}" # Dynamic update
-
-            value_input_option = "USER_ENTERED"
-            body = {
-                'values': [
-                    ['Enviado']
-                ]
-            }
-
-            sheet_service.spreadsheets().values().update(
-                spreadsheetId=spreadsheet_id,
-                range=range_to_update,
-                valueInputOption=value_input_option,
-                body=body
-            ).execute()
-
-            return {"message": "Email enviado con éxito y hoja actualizada!", "email_id": r.get('id')}
-        else:
-            raise HTTPException(status_code=500, detail="Error al enviar el email: Respuesta inesperada de Resend.")
-
+        email_id = deliver_pdf_email(
+            pdf_drive_id=request.pdf_drive_id,
+            recipient_email=request.recipient_email,
+            subject=request.subject,
+            body_text=request.body_text,
+            filename=request.filename,
+            sheet_row_number=request.sheet_row_number,
+            sheet_name=request.sheet_name,
+            update_column_letter=request.update_column_letter,
+        )
+        return {"message": "Email enviado con éxito y hoja actualizada!", "email_id": email_id}
     except Exception as e:
         print(f"ERROR: Fallo al enviar el email: {e}")
         raise HTTPException(status_code=500, detail=f"Error al enviar el email: {str(e)}")
