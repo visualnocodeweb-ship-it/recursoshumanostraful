@@ -25,7 +25,7 @@ function LicenciaDataCard({ row, headers }) {
   const pdfDriveId = row['pdf_drive_id'];
   const hasPdfLink = !!pdfDriveId;
   const recipientEmail = emailHeader ? row[emailHeader] : null;
-  const canSendEmail = hasPdfLink && recipientEmail; // Solo enviar si hay PDF y email
+  const canSendEmail = !!recipientEmail;
 
   const handleSendPdfEmail = async () => {
     if (!canSendEmail) return;

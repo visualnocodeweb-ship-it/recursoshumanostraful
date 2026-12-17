@@ -9,6 +9,7 @@ function DataCard({ row, headers }) {
   const [isSendingEmail, setIsSendingEmail] = useState(false); // Nuevo estado para el envío de email
   const [emailSendStatus, setEmailSendStatus] = useState(null); // 'success', 'error'
   const [emailSendError, setEmailSendError] = useState(null); // Mensaje de error
+  const [imageFailed, setImageFailed] = useState(false);
 
   const toggleExpand = () => {
     setIsExpanded(!isExpanded);
@@ -27,7 +28,8 @@ function DataCard({ row, headers }) {
   const pdfDriveId = row['pdf_drive_id'];
   const hasPdfLink = !!pdfDriveId;
   const recipientEmail = emailHeader ? row[emailHeader] : null;
-  const canSendEmail = hasPdfLink && recipientEmail; // Solo enviar si hay PDF y email
+  // En producción el PDF se regenera al enviar si el disco de Render se borró
+  const canSendEmail = !!recipientEmail;
 
   const handleSendPdfEmail = async () => {
     if (!canSendEmail) return;
@@ -43,7 +45,7 @@ function DataCard({ row, headers }) {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          pdf_drive_id: pdfDriveId,
+          pdf_drive_id: pdfDriveId || `local:certificado_medico:${row.id || row['id'] || ''}`,
           recipient_email: recipientEmail,
           subject: `Autorización de ${row[nameHeader] || ''} ${row[surnameHeader] || ''}`, // Asunto dinámico
           body_text: `Estimado/a,\n\nAdjuntamos la autorización de ${row[nameHeader] || ''} ${row[surnameHeader] || ''}.\n\nSaludos,\nRecursos Humanos Traful`,
@@ -109,12 +111,30 @@ function DataCard({ row, headers }) {
             <div className="card-item hidden-item certificado-image-item">
               <span className="card-label">Certificado Adjunto:</span>
               <div className="certificado-image-container">
-                <img 
-                  src={certificadoAdjuntoUrl} 
-                  alt="Certificado adjunto" 
-                  className="certificado-image"
-                  onClick={() => window.open(certificadoAdjuntoUrl, '_blank')}
-                />
+                {!imageFailed ? (
+                  <img
+                    src={certificadoAdjuntoUrl}
+                    alt="Certificado adjunto"
+                    className="certificado-image"
+                    onError={() => setImageFailed(true)}
+                    onClick={() => {
+                      if (String(certificadoAdjuntoUrl).startsWith('data:')) return;
+                      window.open(certificadoAdjuntoUrl, '_blank');
+                    }}
+                  />
+                ) : (
+                  <span className="card-value">
+                    No se pudo cargar la imagen (archivo perdido en el servidor).
+                    {String(certificadoAdjuntoUrl).startsWith('http') ? (
+                      <>
+                        {' '}
+                        <a href={certificadoAdjuntoUrl} target="_blank" rel="noopener noreferrer">
+                          Intentar abrir link
+                        </a>
+                      </>
+                    ) : null}
+                  </span>
+                )}
               </div>
             </div>
           )}

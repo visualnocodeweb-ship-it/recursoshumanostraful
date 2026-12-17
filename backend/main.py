@@ -22,9 +22,11 @@ from form_service import (
     PDF_ROOT,
     ATTACH_ROOT,
     ensure_storage,
+    fallback_local_pdf_token,
     find_local_pdf_token,
+    get_pdf_bytes_for_send,
     now_stamp,
-    resolve_local_pdf_bytes,
+    regenerate_pdf_bytes,
     submit_form,
 )
 
@@ -63,11 +65,14 @@ def find_pdf_drive_id(pdf_name_from_sheet: str | None, pdf_name_to_id_map: dict)
 
 
 def resolve_pdf_ref(form_key: str, pdf_name_from_sheet: str | None, pdf_name_to_id_map: dict) -> str | None:
-    """Prioriza PDF local generado por nuestros formularios; si no, Drive."""
+    """Prioriza PDF local, luego Drive, luego token regenerable (ids numéricos)."""
     local_token = find_local_pdf_token(form_key, pdf_name_from_sheet)
     if local_token:
         return local_token
-    return find_pdf_drive_id(pdf_name_from_sheet, pdf_name_to_id_map)
+    drive_id = find_pdf_drive_id(pdf_name_from_sheet, pdf_name_to_id_map)
+    if drive_id:
+        return drive_id
+    return fallback_local_pdf_token(form_key, pdf_name_from_sheet)
 
 
 
@@ -197,12 +202,21 @@ def deliver_pdf_email(
     if sheet_service is None:
         raise RuntimeError("Google Sheets no está inicializado.")
 
-    if str(pdf_drive_id).startswith("local:"):
-        file_content = resolve_local_pdf_bytes(pdf_drive_id)
+    if str(pdf_drive_id).startswith("local:") or not pdf_drive_id:
+        file_content = get_pdf_bytes_for_send(
+            sheet_service,
+            pdf_drive_id,
+            sheet_name,
+            sheet_row_number,
+        )
     else:
         if drive_service is None:
             raise RuntimeError("Google Drive no está inicializado.")
-        file_content = drive_service.files().get_media(fileId=pdf_drive_id).execute()
+        try:
+            file_content = drive_service.files().get_media(fileId=pdf_drive_id).execute()
+        except Exception:
+            # Si el PDF de Drive no está, regeneramos desde la fila
+            file_content = regenerate_pdf_bytes(sheet_service, sheet_name, sheet_row_number)
     encoded_file = base64.b64encode(file_content).decode("utf-8")
 
     email_result = resend.Emails.send({
@@ -376,7 +390,7 @@ async def start_certificado_auto_send():
 
 # Pydantic model for the request body
 class SendPdfEmailRequest(BaseModel):
-    pdf_drive_id: str
+    pdf_drive_id: str | None = None
     recipient_email: str
     subject: str = "Documento adjunto"
     body_text: str = "Adjunto el documento solicitado."
