@@ -43,7 +43,8 @@ drive_service = None
 app = FastAPI()
 
 ensure_storage()
-app.mount("/files/pdfs", StaticFiles(directory=str(PDF_ROOT)), name="generated_pdfs")
+# /files/pdfs ya no usa StaticFiles: en Render el disco se borra y devolvía página en blanco.
+# El endpoint dinámico regenera el PDF. Adjuntos sí quedan en static mientras el dyno viva.
 app.mount("/files/adjuntos", StaticFiles(directory=str(ATTACH_ROOT)), name="adjuntos")
 
 
@@ -448,9 +449,7 @@ async def read_root_test():
     return {"message": "Test root endpoint reached successfully!"}
 
 
-@app.get("/forms/pdf/{form_key}/{record_id}")
-async def get_form_pdf(form_key: str, record_id: str, aprobado: bool = True):
-    """Sirve el PDF regenerándolo si el archivo local ya no existe (Render)."""
+def _pdf_response(form_key: str, record_id: str, *, aprobado: bool = True) -> Response:
     if form_key not in FORM_CONFIG:
         raise HTTPException(status_code=404, detail="Formulario desconocido.")
     try:
@@ -477,6 +476,19 @@ async def get_form_pdf(form_key: str, record_id: str, aprobado: bool = True):
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="{filename}"'},
     )
+
+
+@app.get("/forms/pdf/{form_key}/{record_id}")
+async def get_form_pdf(form_key: str, record_id: str, aprobado: bool = True):
+    """Sirve el PDF regenerándolo si el archivo local ya no existe (Render)."""
+    return _pdf_response(form_key, record_id, aprobado=aprobado)
+
+
+@app.get("/files/pdfs/{form_key}/{filename}")
+async def legacy_files_pdf(form_key: str, filename: str, aprobado: bool = True):
+    """Compatibilidad con links viejos /files/pdfs/... que antes quedaban en blanco."""
+    record_id = filename[:-4] if filename.lower().endswith(".pdf") else filename
+    return _pdf_response(form_key, record_id, aprobado=aprobado)
 
 @app.post("/forms/certificado-medico")
 async def submit_certificado_medico(
