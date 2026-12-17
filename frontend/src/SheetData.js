@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import './SheetData.css'; // Will create this file for card-specific styles
 import API_URL from './apiConfig'; // Import the API URL
-import { getPdfHref, resolvePdfRef } from './pdfLink';
+import { buildPdfFilename, getPdfHref, resolvePdfRef } from './pdfLink';
 
 // Nuevo componente Card para manejar la lógica de colapsado
 function DataCard({ row, headers }) {
@@ -49,7 +49,7 @@ function DataCard({ row, headers }) {
           recipient_email: recipientEmail,
           subject: `Autorización de ${row[nameHeader] || ''} ${row[surnameHeader] || ''}`, // Asunto dinámico
           body_text: `Estimado/a,\n\nAdjuntamos la autorización de ${row[nameHeader] || ''} ${row[surnameHeader] || ''}.\n\nSaludos,\nRecursos Humanos Traful`,
-          filename: `Autorizacion_${row[nameHeader] || ''}_${row[surnameHeader] || ''}.pdf`, // Nombre de archivo sugerido
+          filename: buildPdfFilename('certificado_medico', row[nameHeader], row[surnameHeader]),
           sheet_row_number: row['sheet_row_number'],
           sheet_name: 'certificado_medico',
           update_column_letter: 'J'

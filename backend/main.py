@@ -22,11 +22,14 @@ from form_service import (
     PDF_ROOT,
     ATTACH_ROOT,
     FORM_CONFIG,
+    SHEET_NAME_TO_FORM,
+    build_pdf_filename,
     ensure_storage,
     fallback_local_pdf_token,
     find_local_pdf_token,
     get_or_build_pdf_by_id,
     get_pdf_bytes_for_send,
+    get_sheet_row_by_id,
     now_stamp,
     regenerate_pdf_bytes,
     submit_form,
@@ -219,6 +222,34 @@ def deliver_pdf_email(
         except Exception:
             # Si el PDF de Drive no está, regeneramos desde la fila
             file_content = regenerate_pdf_bytes(sheet_service, sheet_name, sheet_row_number)
+
+    form_key = SHEET_NAME_TO_FORM.get(sheet_name, sheet_name)
+    try:
+        row_result = sheet_service.spreadsheets().values().get(
+            spreadsheetId="1VohQVfx1rmnV8nkT3cxQdx996bj0BkeLovAmqYZXuMA",
+            range=f"{sheet_name}!A{sheet_row_number}:Z{sheet_row_number}",
+        ).execute()
+        header_result = sheet_service.spreadsheets().values().get(
+            spreadsheetId="1VohQVfx1rmnV8nkT3cxQdx996bj0BkeLovAmqYZXuMA",
+            range=f"{sheet_name}!A1:Z1",
+        ).execute()
+        headers = header_result.get("values", [[]])[0]
+        row_values = (row_result.get("values") or [[]])[0]
+        row_map = {
+            headers[i]: (row_values[i] if i < len(row_values) else "")
+            for i in range(len(headers))
+        }
+        filename = build_pdf_filename(
+            form_key,
+            row_map.get("name") or row_map.get("nombre"),
+            row_map.get("apellido"),
+            aprobado=True,
+            record_id=row_map.get("id"),
+        )
+    except Exception:
+        # Si falla la lectura, usamos el filename que mandó el frontend
+        pass
+
     encoded_file = base64.b64encode(file_content).decode("utf-8")
 
     email_result = resend.Emails.send({
@@ -432,7 +463,14 @@ async def get_form_pdf(form_key: str, record_id: str, aprobado: bool = True):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"No se pudo generar el PDF: {exc}") from exc
-    filename = f"{'Autorizacion' if aprobado else 'Comprobante'}_{form_key}_{record_id}.pdf"
+    row = get_sheet_row_by_id(sheet_service, form_key, record_id) or {}
+    filename = build_pdf_filename(
+        form_key,
+        row.get("name") or row.get("nombre"),
+        row.get("apellido"),
+        aprobado=aprobado,
+        record_id=record_id,
+    )
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

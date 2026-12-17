@@ -7,6 +7,7 @@ import io
 import mimetypes
 import os
 import re
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -195,6 +196,33 @@ def _safe_filename(name: str) -> str:
     return cleaned or "adjunto"
 
 
+def _ascii_slug(text: str) -> str:
+    """Quita acentos y deja un nombre de archivo seguro."""
+    normalized = unicodedata.normalize("NFKD", str(text or ""))
+    ascii_text = "".join(ch for ch in normalized if not unicodedata.combining(ch))
+    return _safe_filename(ascii_text.replace(" ", "_"))
+
+
+def build_pdf_filename(
+    form_key: str,
+    name: str | None = None,
+    apellido: str | None = None,
+    *,
+    aprobado: bool = True,
+    record_id: str | None = None,
+) -> str:
+    """Ej: Autorizacion_Certificado_Medico_Anahi_Olivero.pdf"""
+    kind = "Autorizacion" if aprobado else "Comprobante"
+    label = FORM_LABELS.get(form_key, form_key)
+    person = title_case_name(f"{name or ''} {apellido or ''}".strip())
+    parts = [kind, label]
+    if person:
+        parts.append(person)
+    elif record_id:
+        parts.append(str(record_id))
+    return f"{'_'.join(_ascii_slug(p) for p in parts if p)}.pdf"
+
+
 def compress_image_for_sheet(content: bytes) -> tuple[str, bytes]:
     """Comprime imagen a data URI JPEG que entre en una celda de Sheets."""
     im = Image.open(io.BytesIO(content)).convert("RGB")
@@ -354,6 +382,11 @@ def get_pdf_bytes_for_send(sheet_service, pdf_drive_id: str | None, sheet_name: 
 
 
 def find_sheet_row_number_by_id(sheet_service, form_key: str, record_id: str) -> int | None:
+    row = get_sheet_row_by_id(sheet_service, form_key, record_id)
+    return int(row["sheet_row_number"]) if row else None
+
+
+def get_sheet_row_by_id(sheet_service, form_key: str, record_id: str) -> dict[str, Any] | None:
     config = FORM_CONFIG.get(form_key)
     if not config or sheet_service is None:
         return None
@@ -364,16 +397,23 @@ def find_sheet_row_number_by_id(sheet_service, form_key: str, record_id: str) ->
     values = result.get("values") or []
     if len(values) < 2:
         return None
-    headers = [str(h).strip().lower() for h in values[0]]
+    headers = [str(h).strip() for h in values[0]]
+    headers_l = [h.lower() for h in headers]
     try:
-        id_idx = headers.index("id")
+        id_idx = headers_l.index("id")
     except ValueError:
         return None
     target = str(record_id).strip()
-    for offset, row in enumerate(values[1:]):
-        cell = row[id_idx] if id_idx < len(row) else ""
-        if str(cell).strip() == target:
-            return offset + 2
+    for offset, row_values in enumerate(values[1:]):
+        cell = row_values[id_idx] if id_idx < len(row_values) else ""
+        if str(cell).strip() != target:
+            continue
+        row = {
+            headers[i]: (row_values[i] if i < len(row_values) else "")
+            for i in range(len(headers))
+        }
+        row["sheet_row_number"] = offset + 2
+        return row
     return None
 
 
@@ -455,7 +495,12 @@ def notify_form_submission(
             subject=f"Comprobante de carga — {label} (ID {new_id})",
             html=user_html,
             pdf_bytes=pdf_comprobante,
-            filename=f"Comprobante_{label.replace(' ', '_')}_{new_id}.pdf",
+            filename=build_pdf_filename(
+                form_key,
+                person_name,
+                aprobado=False,
+                record_id=new_id,
+            ),
         )
     except Exception as exc:
         print(f"NOTIFY: error enviando comprobante al usuario: {exc}")
@@ -479,7 +524,12 @@ def notify_form_submission(
             subject=f"Nuevo formulario para revisar — {label} (ID {new_id})",
             html=admin_html,
             pdf_bytes=pdf_comprobante,
-            filename=f"Comprobante_{label.replace(' ', '_')}_{new_id}.pdf",
+            filename=build_pdf_filename(
+                form_key,
+                person_name,
+                aprobado=False,
+                record_id=new_id,
+            ),
         )
     except Exception as exc:
         print(f"NOTIFY: error enviando aviso a administración: {exc}")

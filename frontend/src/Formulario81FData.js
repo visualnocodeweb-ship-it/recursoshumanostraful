@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import './Formulario81FData.css'; // Will create this file for card-specific styles
 import API_URL from './apiConfig'; // Import the API URL
-import { getPdfHref, resolvePdfRef } from './pdfLink';
+import { buildPdfFilename, getPdfHref, resolvePdfRef } from './pdfLink';
 
 // Nuevo componente Card para manejar la lógica de colapsado
 function Formulario81FDataCard({ row, headers }) {
@@ -50,7 +50,7 @@ Adjuntamos la autorización de Formulario 81 Inciso F para ${row[nameHeader] || 
 
 Saludos,
 Recursos Humanos Traful`, // Cuerpo dinámico
-          filename: `Formulario_81F_${row[nameHeader] || ''}_${row[surnameHeader] || ''}.pdf`, // Nombre de archivo sugerido
+          filename: buildPdfFilename('81_inciso_f', row[nameHeader], row[surnameHeader]),
           sheet_row_number: row['sheet_row_number'], // Añadido para actualizar la hoja de cálculo
           sheet_name: "81_inciso_F", // Especificar la hoja '81_inciso_F'
           update_column_letter: "J" // Especificar la columna 'J' para 'Envio' en la hoja '81_inciso_F'

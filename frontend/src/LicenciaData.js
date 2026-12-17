@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import './LicenciaData.css'; // Will create this file for card-specific styles
 import API_URL from './apiConfig'; // Import the API URL
-import { getPdfHref, resolvePdfRef } from './pdfLink';
+import { buildPdfFilename, getPdfHref, resolvePdfRef } from './pdfLink';
 
 // Nuevo componente Card para manejar la lógica de colapsado
 function LicenciaDataCard({ row, headers }) {
@@ -50,7 +50,7 @@ Adjuntamos la autorización de licencia para ${row[nameHeader] || ''} ${row[surn
 
 Saludos,
 Recursos Humanos Traful`, // Cuerpo dinámico para Licencia
-          filename: `Licencia_${row[nameHeader] || ''}_${row[surnameHeader] || ''}.pdf`, // Nombre de archivo sugerido para Licencia
+          filename: buildPdfFilename('licencia', row[nameHeader], row[surnameHeader]),
           sheet_row_number: row['sheet_row_number'], // Añadido para actualizar la hoja de cálculo
           sheet_name: "licencia", // Especificar la hoja 'licencia'
           update_column_letter: "L" // Especificar la columna 'L' para 'Enviado' en la hoja 'licencia'
