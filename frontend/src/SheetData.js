@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import './SheetData.css'; // Will create this file for card-specific styles
 import API_URL from './apiConfig'; // Import the API URL
 import { buildPdfFilename, getPdfHref, resolvePdfRef } from './pdfLink';
+import LoadingPanel from './LoadingPanel';
 
 // Nuevo componente Card para manejar la lógica de colapsado
 function DataCard({ row, headers }) {
@@ -234,7 +235,7 @@ function SheetData({ onBackToMenu }) { // Accept onBackToMenu prop
 
   const paginate = (pageNumber) => setCurrentPage(pageNumber);
 
-  if (loading) return <div className="loading-message">Cargando datos de Google Sheet...</div>;
+  if (loading) return <LoadingPanel label="Cargando" />;
   if (error) return <div className="error-message">Error: {error.message}</div>;
 
   return (

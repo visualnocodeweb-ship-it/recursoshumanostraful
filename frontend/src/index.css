@@ -3,7 +3,10 @@ body {
   font-family: 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: #f4f7f9; /* A slightly cooler light grey background */
+  background:
+    radial-gradient(circle at 12% 10%, rgba(52, 152, 219, 0.16), transparent 35%),
+    radial-gradient(circle at 88% 0%, rgba(44, 62, 80, 0.1), transparent 32%),
+    #eef3f7;
   color: #333; /* Darker default text for better contrast */
 }
 

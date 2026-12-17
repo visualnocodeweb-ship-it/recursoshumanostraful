@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import './Formulario81FData.css'; // Will create this file for card-specific styles
 import API_URL from './apiConfig'; // Import the API URL
 import { buildPdfFilename, getPdfHref, resolvePdfRef } from './pdfLink';
+import LoadingPanel from './LoadingPanel';
 
 // Nuevo componente Card para manejar la lógica de colapsado
 function Formulario81FDataCard({ row, headers }) {
@@ -202,7 +203,7 @@ function Formulario81FData({ onBackToMenu }) { // Accept onBackToMenu prop
 
   const paginate = (pageNumber) => setCurrentPage(pageNumber);
 
-  if (loading) return <div className="loading-message">Cargando datos de Formulario 81 Inciso F...</div>;
+  if (loading) return <LoadingPanel label="Cargando" />;
   if (error) return <div className="error-message">Error: {error.message}</div>;
 
   return (
