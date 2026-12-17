@@ -181,13 +181,13 @@ def find_local_pdf_token(form_key: str, sheet_id_value: str | None) -> str | Non
 
 
 def fallback_local_pdf_token(form_key: str, sheet_id_value: str | None) -> str | None:
-    """Si no hay Drive ni archivo local, permite regenerar PDFs de ids numéricos."""
+    """Si no hay Drive ni archivo local, permite regenerar PDF por id de fila."""
     if not sheet_id_value:
         return None
     value = str(sheet_id_value).strip()
-    if value.isdigit():
-        return local_pdf_token(form_key, value)
-    return None
+    if not value:
+        return None
+    return local_pdf_token(form_key, value)
 
 
 def _safe_filename(name: str) -> str:

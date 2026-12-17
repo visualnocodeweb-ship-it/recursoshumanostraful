@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import './SheetData.css'; // Will create this file for card-specific styles
 import API_URL from './apiConfig'; // Import the API URL
-import { getPdfHref } from './pdfLink';
+import { getPdfHref, resolvePdfRef } from './pdfLink';
 
 // Nuevo componente Card para manejar la lógica de colapsado
 function DataCard({ row, headers }) {
@@ -25,7 +25,7 @@ function DataCard({ row, headers }) {
     header !== nameHeader && header !== surnameHeader && header !== 'pdf_drive_id' && header !== emailHeader && header !== certificadoAdjuntoHeader
   );
 
-  const pdfDriveId = row['pdf_drive_id'];
+  const pdfDriveId = resolvePdfRef(row['pdf_drive_id'], 'certificado_medico', row.id || row['id']);
   const hasPdfLink = !!pdfDriveId;
   const recipientEmail = emailHeader ? row[emailHeader] : null;
   // En producción el PDF se regenera al enviar si el disco de Render se borró
@@ -45,7 +45,7 @@ function DataCard({ row, headers }) {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          pdf_drive_id: pdfDriveId || `local:certificado_medico:${row.id || row['id'] || ''}`,
+          pdf_drive_id: pdfDriveId,
           recipient_email: recipientEmail,
           subject: `Autorización de ${row[nameHeader] || ''} ${row[surnameHeader] || ''}`, // Asunto dinámico
           body_text: `Estimado/a,\n\nAdjuntamos la autorización de ${row[nameHeader] || ''} ${row[surnameHeader] || ''}.\n\nSaludos,\nRecursos Humanos Traful`,

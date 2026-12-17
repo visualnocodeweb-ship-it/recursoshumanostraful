@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import './Formulario81FData.css'; // Will create this file for card-specific styles
 import API_URL from './apiConfig'; // Import the API URL
-import { getPdfHref } from './pdfLink';
+import { getPdfHref, resolvePdfRef } from './pdfLink';
 
 // Nuevo componente Card para manejar la lógica de colapsado
 function Formulario81FDataCard({ row, headers }) {
@@ -22,7 +22,7 @@ function Formulario81FDataCard({ row, headers }) {
     header !== nameHeader && header !== surnameHeader && header !== 'pdf_drive_id' && header !== emailHeader
   );
 
-  const pdfDriveId = row['pdf_drive_id'];
+  const pdfDriveId = resolvePdfRef(row['pdf_drive_id'], '81_inciso_f', row.id || row['id']);
   const hasPdfLink = !!pdfDriveId;
   const recipientEmail = emailHeader ? row[emailHeader] : null;
   const canSendEmail = !!recipientEmail;

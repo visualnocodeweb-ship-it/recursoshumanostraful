@@ -1,5 +1,11 @@
 import API_URL from './apiConfig';
 
+export function resolvePdfRef(pdfDriveId, formKey, recordId) {
+  if (pdfDriveId) return pdfDriveId;
+  if (formKey && recordId) return `local:${formKey}:${recordId}`;
+  return null;
+}
+
 export function getPdfHref(pdfDriveId) {
   if (!pdfDriveId) return null;
   if (String(pdfDriveId).startsWith('local:')) {
