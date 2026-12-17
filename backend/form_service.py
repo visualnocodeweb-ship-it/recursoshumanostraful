@@ -243,9 +243,28 @@ def load_attachment_bytes(value: str | None) -> bytes | None:
     return None
 
 
+def title_case_name(value: str | None) -> str:
+    """Capitaliza la primera letra de cada palabra (anahi olivero -> Anahi Olivero)."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    return " ".join(part[:1].upper() + part[1:].lower() if part else "" for part in text.split())
+
+
+def _format_pdf_fields(fields: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    name_labels = {"nombre", "apellido"}
+    formatted: list[tuple[str, str]] = []
+    for label, value in fields:
+        if str(label).strip().lower() in name_labels:
+            formatted.append((label, title_case_name(value)))
+        else:
+            formatted.append((label, str(value or "")))
+    return formatted
+
+
 def _pdf_fields_from_row(form_key: str, row: dict[str, Any]) -> list[tuple[str, str]]:
     if form_key == "certificado_medico":
-        return [
+        fields = [
             ("Nombre", str(row.get("name") or "")),
             ("Apellido", str(row.get("apellido") or "")),
             ("Fecha de emisión", str(row.get("fecha de emision") or "")),
@@ -254,8 +273,8 @@ def _pdf_fields_from_row(form_key: str, row: dict[str, Any]) -> list[tuple[str, 
             ("Diagnóstico", str(row.get("diagnostico") or "")),
             ("Email", str(row.get("email") or "")),
         ]
-    if form_key == "licencia":
-        return [
+    elif form_key == "licencia":
+        fields = [
             ("Fecha", str(row.get("fecha") or "")),
             ("Nombre", str(row.get("name") or "")),
             ("Apellido", str(row.get("apellido") or "")),
@@ -267,8 +286,8 @@ def _pdf_fields_from_row(form_key: str, row: dict[str, Any]) -> list[tuple[str, 
             ("Legajo", str(row.get("legajo") or "")),
             ("Email", str(row.get("email") or "")),
         ]
-    if form_key in ("81_inciso_d", "81_inciso_f"):
-        return [
+    elif form_key in ("81_inciso_d", "81_inciso_f"):
+        fields = [
             ("Legajo", str(row.get("legajo") or "")),
             ("Fecha solicitud", str(row.get("fecha_solicitud_permiso") or row.get("fecha_solicitud") or "")),
             ("Fecha permiso/inasistencia", str(row.get("fecha_solicitud_para_el_dia") or row.get("fecha_solicitud_permiso") or "")),
@@ -277,7 +296,9 @@ def _pdf_fields_from_row(form_key: str, row: dict[str, Any]) -> list[tuple[str, 
             ("Apellido", str(row.get("apellido") or "")),
             ("Email", str(row.get("email") or "")),
         ]
-    return [(k, str(v or "")) for k, v in row.items() if k not in ("pdf_drive_id", "sheet_row_number")]
+    else:
+        fields = [(k, str(v or "")) for k, v in row.items() if k not in ("pdf_drive_id", "sheet_row_number")]
+    return _format_pdf_fields(fields)
 
 
 def regenerate_pdf_bytes(
@@ -536,7 +557,7 @@ def submit_form(
     comprobante_title = f"Comprobante - {FORM_LABELS.get(form_key, form_key)}"
     pdf_bytes = build_authorization_pdf(
         title=comprobante_title,
-        fields=[("ID", new_id), *pdf_fields],
+        fields=[("ID", new_id), *_format_pdf_fields(list(pdf_fields))],
         attachment_image=image_for_pdf,
         attachment_url=None if image_for_pdf else (attachment_url or None),
         show_aprobado=False,
