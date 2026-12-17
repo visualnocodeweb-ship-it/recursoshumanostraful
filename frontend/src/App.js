@@ -9,6 +9,7 @@ import CertificadoMedicoForm from './forms/CertificadoMedicoForm';
 import LicenciaForm from './forms/LicenciaForm';
 import Formulario81DForm from './forms/Formulario81DForm';
 import Formulario81FForm from './forms/Formulario81FForm';
+import LoginGate, { clearAdminAuth, isAdminAuthenticated } from './LoginGate';
 
 const FORM_ROUTES = {
   '/formulario/certificado-medico': 'form-certificado',
@@ -25,6 +26,7 @@ function readHashRoute() {
 function App() {
   const [selectedModule, setSelectedModule] = useState(null);
   const [formRoute, setFormRoute] = useState(() => readHashRoute());
+  const [isAuthenticated, setIsAuthenticated] = useState(() => isAdminAuthenticated());
 
   useEffect(() => {
     const onHashChange = () => setFormRoute(readHashRoute());
@@ -46,18 +48,30 @@ function App() {
     setSelectedModule(null);
   };
 
+  const handleLogout = () => {
+    clearAdminAuth();
+    setIsAuthenticated(false);
+    setSelectedModule(null);
+  };
+
+  const isPublicForm = Boolean(formRoute);
+
   const renderContent = () => {
     if (formRoute === 'form-certificado') {
-      return <CertificadoMedicoForm onBack={goHome} />;
+      return <CertificadoMedicoForm onBack={null} />;
     }
     if (formRoute === 'form-licencia') {
-      return <LicenciaForm onBack={goHome} />;
+      return <LicenciaForm onBack={null} />;
     }
     if (formRoute === 'form-81d') {
-      return <Formulario81DForm onBack={goHome} />;
+      return <Formulario81DForm onBack={null} />;
     }
     if (formRoute === 'form-81f') {
-      return <Formulario81FForm onBack={goHome} />;
+      return <Formulario81FForm onBack={null} />;
+    }
+
+    if (!isAuthenticated) {
+      return <LoginGate onSuccess={() => setIsAuthenticated(true)} />;
     }
 
     switch (selectedModule) {
@@ -74,7 +88,14 @@ function App() {
     }
   };
 
-  const isPublicForm = Boolean(formRoute);
+  // Pantalla de login a pantalla completa (sin header del tablero)
+  if (!isPublicForm && !isAuthenticated) {
+    return (
+      <div className="App">
+        {renderContent()}
+      </div>
+    );
+  }
 
   return (
     <div className="App">
@@ -87,11 +108,18 @@ function App() {
           />
           <h1>{isPublicForm ? 'Formularios RRHH Traful' : 'Tablero de Recursos Humanos'}</h1>
         </div>
-        <img
-          src="/branding/logo-traful.png"
-          alt="Comisión de Fomento Villa Traful"
-          className="header-logo"
-        />
+        <div className="header-actions">
+          <img
+            src="/branding/logo-traful.png"
+            alt="Comisión de Fomento Villa Traful"
+            className="header-logo"
+          />
+          {!isPublicForm && isAuthenticated ? (
+            <button type="button" className="logout-button" onClick={handleLogout}>
+              Salir
+            </button>
+          ) : null}
+        </div>
       </header>
 
       <main>
