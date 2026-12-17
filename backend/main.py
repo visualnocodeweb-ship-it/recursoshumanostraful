@@ -70,14 +70,15 @@ def find_pdf_drive_id(pdf_name_from_sheet: str | None, pdf_name_to_id_map: dict)
 
 
 def resolve_pdf_ref(form_key: str, pdf_name_from_sheet: str | None, pdf_name_to_id_map: dict) -> str | None:
-    """Prioriza PDF local, luego Drive, luego token regenerable (ids numéricos)."""
+    """Siempre preferir token regenerable: Drive suele ser privado/roto y Render borra /files."""
+    del pdf_name_to_id_map  # se mantiene por compatibilidad con callers
+    regenerable = fallback_local_pdf_token(form_key, pdf_name_from_sheet)
+    if regenerable:
+        return regenerable
     local_token = find_local_pdf_token(form_key, pdf_name_from_sheet)
     if local_token:
         return local_token
-    drive_id = find_pdf_drive_id(pdf_name_from_sheet, pdf_name_to_id_map)
-    if drive_id:
-        return drive_id
-    return fallback_local_pdf_token(form_key, pdf_name_from_sheet)
+    return None
 
 
 

@@ -34,17 +34,21 @@ export function buildPdfFilename(formKey, name, apellido, { aprobado = true } = 
 }
 
 export function resolvePdfRef(pdfDriveId, formKey, recordId) {
-  if (pdfDriveId) return pdfDriveId;
+  // Preferimos siempre regenerar por id de fila (Drive viejo suele no abrirse).
   if (formKey && recordId) return `local:${formKey}:${recordId}`;
-  return null;
+  if (pdfDriveId && String(pdfDriveId).startsWith('local:')) return pdfDriveId;
+  return pdfDriveId || null;
 }
 
 export function getPdfHref(pdfDriveId) {
   if (!pdfDriveId) return null;
-  if (String(pdfDriveId).startsWith('local:')) {
-    const [, formKey, fileId] = String(pdfDriveId).split(':');
-    // Regenera el PDF si el disco de Render ya no tiene el archivo
+  const value = String(pdfDriveId);
+  // Token local o cualquier id de Drive viejo: regeneramos desde la planilla
+  if (value.startsWith('local:')) {
+    const [, formKey, fileId] = value.split(':');
     return `${API_URL}/forms/pdf/${formKey}/${fileId}?aprobado=true`;
   }
-  return `https://drive.google.com/uc?export=download&id=${pdfDriveId}`;
+  // Si el tablero aún manda un Drive id, no lo usamos (suele pedir login / 404).
+  // Los boards ya pasan resolvePdfRef(local:...).
+  return `https://drive.google.com/uc?export=download&id=${value}`;
 }
