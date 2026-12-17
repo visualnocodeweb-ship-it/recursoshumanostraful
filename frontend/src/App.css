@@ -4,40 +4,59 @@
 
 .App-header {
   background-color: var(--primary-color); /* Dark Slate Blue */
-  height: var(--header-height);
-  padding: 0 30px; /* More horizontal padding */
+  min-height: var(--header-height);
+  height: auto;
+  padding: 10px 24px;
   display: flex;
-  align-items: center; /* Vertically center all items */
-  justify-content: space-between; /* Space out title and profile icon */
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   color: #ffffff;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1); /* Subtle bottom border */
-  margin-bottom: 30px; /* Space below header */
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 30px;
+}
+
+.header-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.header-escudo {
+  height: 44px;
+  width: auto;
+  flex-shrink: 0;
+  background: #fff;
+  border-radius: 50%;
+  padding: 2px;
+}
+
+.header-logo {
+  height: 42px;
+  width: auto;
+  max-width: 220px;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 8px;
+  padding: 4px 8px;
 }
 
 h1 {
   margin: 0;
-  font-size: 1.25em; /* Clean, smaller title */
-  font-weight: 500; /* Medium weight */
-  letter-spacing: 0.5px; /* Subtle letter spacing */
+  font-size: 1.15em;
+  font-weight: 500;
+  letter-spacing: 0.5px;
   text-shadow: none;
   text-transform: none;
-  color: #ecf0f1; /* A softer white (Alabaster) */
+  color: #ecf0f1;
 }
 
-.profile-icon {
-  height: 40px;
-  width: 40px;
-  border-radius: 50%;
-  background-color: var(--accent-color); /* Professional Blue for accent */
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 0.9em;
-  cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+@media (max-width: 700px) {
+  .header-logo {
+    display: none;
+  }
 }
 
 .module-placeholder {

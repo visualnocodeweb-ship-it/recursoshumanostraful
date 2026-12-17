@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import './Formulario81DData.css'; // Will create this file for card-specific styles
 import API_URL from './apiConfig'; // Import the API URL
+import { getPdfHref } from './pdfLink';
 
 // Nuevo componente Card para manejar la lógica de colapsado
 function Formulario81DDataCard({ row, headers }) {
@@ -99,7 +100,7 @@ Recursos Humanos Traful`, // Cuerpo dinámico
             <div className="card-item hidden-item pdf-link-item">
               <span className="card-label">PDF:</span>
               <span className="card-value">
-                <a href={`https://drive.google.com/uc?export=download&id=${pdfDriveId}`} target="_blank" rel="noopener noreferrer">
+                <a href={getPdfHref(pdfDriveId)} target="_blank" rel="noopener noreferrer">
                   Ver PDF
                 </a>
               </span>

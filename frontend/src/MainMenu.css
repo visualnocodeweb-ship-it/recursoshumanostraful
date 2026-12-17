@@ -33,3 +33,28 @@
   background-color: var(--primary-dark);
   transform: translateY(-5px);
 }
+
+.menu-section-title {
+  width: 100%;
+  margin: 10px 0 0;
+  text-align: center;
+  color: var(--text-dark);
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.menu-hint {
+  width: 100%;
+  margin: 0;
+  text-align: center;
+  color: var(--secondary-color);
+  font-size: 0.92rem;
+}
+
+.form-entry-button {
+  background-color: #3498db;
+}
+
+.form-entry-button:hover {
+  background-color: #2980b9;
+}

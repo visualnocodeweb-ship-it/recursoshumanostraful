@@ -5,7 +5,7 @@ import asyncio
 import os
 import json
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 from fastapi.responses import RedirectResponse
@@ -16,12 +16,28 @@ from pydantic import BaseModel
 import resend
 import base64
 
+from fastapi.staticfiles import StaticFiles
+
+from form_service import (
+    PDF_ROOT,
+    ATTACH_ROOT,
+    ensure_storage,
+    find_local_pdf_token,
+    now_stamp,
+    resolve_local_pdf_bytes,
+    submit_form,
+)
+
 
 # Global definitions to prevent NameError
 sheet_service = None
 drive_service = None
 
 app = FastAPI()
+
+ensure_storage()
+app.mount("/files/pdfs", StaticFiles(directory=str(PDF_ROOT)), name="generated_pdfs")
+app.mount("/files/adjuntos", StaticFiles(directory=str(ATTACH_ROOT)), name="adjuntos")
 
 
 def find_pdf_drive_id(pdf_name_from_sheet: str | None, pdf_name_to_id_map: dict) -> str | None:
@@ -46,6 +62,14 @@ def find_pdf_drive_id(pdf_name_from_sheet: str | None, pdf_name_to_id_map: dict)
     return None
 
 
+def resolve_pdf_ref(form_key: str, pdf_name_from_sheet: str | None, pdf_name_to_id_map: dict) -> str | None:
+    """Prioriza PDF local generado por nuestros formularios; si no, Drive."""
+    local_token = find_local_pdf_token(form_key, pdf_name_from_sheet)
+    if local_token:
+        return local_token
+    return find_pdf_drive_id(pdf_name_from_sheet, pdf_name_to_id_map)
+
+
 
 
 
@@ -54,7 +78,8 @@ origins = [
     "http://localhost",
     "http://localhost:3000",
     "https://frontend-hxrk.onrender.com",
-    "https://recursos-humanos-traful-ultimo.onrender.com"
+    "https://recursos-humanos-traful-ultimo.onrender.com",
+    "https://traful-frontend-docker.onrender.com",
 ]
 
 app.add_middleware(
@@ -68,7 +93,7 @@ app.add_middleware(
 # Configuración de Google Sheets y Google Drive API
 SCOPES = [
     'https://www.googleapis.com/auth/spreadsheets',
-    'https://www.googleapis.com/auth/drive.readonly'
+    'https://www.googleapis.com/auth/drive'
 ]
 SERVICE_ACCOUNT_FILE = os.path.join(os.path.dirname(__file__), 'service_account.json')
 
@@ -166,13 +191,18 @@ def deliver_pdf_email(
     sheet_name: str,
     update_column_letter: str,
 ) -> str:
-    """Descarga el PDF, lo envía con Resend y marca la fila como Enviado."""
+    """Descarga el PDF (Drive o storage local), lo envía con Resend y marca la fila como Enviado."""
     if not RESEND_API_KEY or not RESEND_FROM_EMAIL:
         raise RuntimeError("Faltan RESEND_API_KEY o RESEND_FROM_EMAIL.")
-    if drive_service is None or sheet_service is None:
-        raise RuntimeError("Google Drive o Google Sheets no están inicializados.")
+    if sheet_service is None:
+        raise RuntimeError("Google Sheets no está inicializado.")
 
-    file_content = drive_service.files().get_media(fileId=pdf_drive_id).execute()
+    if str(pdf_drive_id).startswith("local:"):
+        file_content = resolve_local_pdf_bytes(pdf_drive_id)
+    else:
+        if drive_service is None:
+            raise RuntimeError("Google Drive no está inicializado.")
+        file_content = drive_service.files().get_media(fileId=pdf_drive_id).execute()
     encoded_file = base64.b64encode(file_content).decode("utf-8")
 
     email_result = resend.Emails.send({
@@ -290,10 +320,10 @@ def process_pending_certificados() -> dict:
         nombre = _cell(row_values, name_index)
         apellido = _cell(row_values, surname_index)
         email_empleado = _cell(row_values, email_index)
-        pdf_drive_id = find_pdf_drive_id(_cell(row_values, id_index), pdf_name_to_id_map)
+        pdf_drive_id = resolve_pdf_ref("certificado_medico", _cell(row_values, id_index), pdf_name_to_id_map)
         if not pdf_drive_id:
             pending_pdf += 1
-            print(f"AUTO: fila {sheet_row_number} todavía no tiene PDF en Drive. Se reintenta.")
+            print(f"AUTO: fila {sheet_row_number} todavía no tiene PDF. Se reintenta.")
             continue
 
         persona = f"{nombre} {apellido}".strip() or "empleado"
@@ -369,6 +399,207 @@ class SendPdfEmailRequest(BaseModel):
 async def read_root_test():
     return {"message": "Test root endpoint reached successfully!"}
 
+@app.post("/forms/certificado-medico")
+async def submit_certificado_medico(
+    request: Request,
+    name: str = Form(...),
+    apellido: str = Form(...),
+    fecha_emision: str = Form(...),
+    cantidad_dias_reposo: str = Form(...),
+    legajo: str = Form(...),
+    diagnostico: str = Form(""),
+    email: str = Form(...),
+    certificado_adjunto: UploadFile | None = File(None),
+):
+    attachment = await _read_upload_helper(certificado_adjunto)
+    row = {
+        "name": name.strip(),
+        "apellido": apellido.strip(),
+        "fecha de emision": fecha_emision.strip(),
+        "cantidad de dias de reposo": cantidad_dias_reposo.strip(),
+        "certificado_adjunto": "",
+        "email": email.strip(),
+        "legajo": legajo.strip(),
+        "Hora_carga_certificado": now_stamp(),
+        "diagnostico": diagnostico.strip(),
+    }
+    pdf_fields = [
+        ("Nombre", name),
+        ("Apellido", apellido),
+        ("Fecha de emisión", fecha_emision),
+        ("Días de reposo", cantidad_dias_reposo),
+        ("Legajo", legajo),
+        ("Diagnóstico", diagnostico),
+        ("Email", email),
+    ]
+    return submit_form(
+        form_key="certificado_medico",
+        sheet_service=sheet_service,
+        drive_service=drive_service,
+        row_data=row,
+        pdf_fields=pdf_fields,
+        attachment=attachment,
+        public_base_url=str(request.base_url).rstrip("/"),
+    )
+
+
+@app.post("/forms/licencia")
+async def submit_licencia(
+    request: Request,
+    fecha: str = Form(...),
+    name: str = Form(...),
+    apellido: str = Form(...),
+    cuil: str = Form(""),
+    articulo_solicitado: str = Form(""),
+    cantidad_dias: str = Form(""),
+    desde: str = Form(""),
+    dias_viaje: str = Form(""),
+    cantidad_dias_viaje: str = Form(""),
+    anio_licencia: str = Form(""),
+    provincia_localidad: str = Form(""),
+    reintegro_laboral: str = Form(""),
+    legajo: str = Form(...),
+    email: str = Form(...),
+):
+    observaciones_parts = []
+    if cantidad_dias:
+        observaciones_parts.append(f"Cantidad de días: {cantidad_dias}")
+    if dias_viaje:
+        observaciones_parts.append(f"Días de viaje: {dias_viaje}")
+    if cantidad_dias_viaje:
+        observaciones_parts.append(f"Cantidad días viaje: {cantidad_dias_viaje}")
+    if anio_licencia:
+        observaciones_parts.append(f"Año licencia: {anio_licencia}")
+    if provincia_localidad:
+        observaciones_parts.append(f"Provincia/Localidad: {provincia_localidad}")
+
+    row = {
+        "fecha": fecha.strip(),
+        "name": name.strip(),
+        "apellido": apellido.strip(),
+        "legajo": legajo.strip(),
+        "dni": cuil.strip(),
+        "solicito": articulo_solicitado.strip(),
+        "desde": desde.strip(),
+        "hasta": reintegro_laboral.strip(),
+        "observaciones": " | ".join(observaciones_parts),
+        "email": email.strip(),
+        "hora_creado_formulario": now_stamp(),
+    }
+    pdf_fields = [
+        ("Fecha", fecha),
+        ("Nombre", name),
+        ("Apellido", apellido),
+        ("CUIL", cuil),
+        ("Artículo solicitado", articulo_solicitado),
+        ("Cantidad de días", cantidad_dias),
+        ("Desde", desde),
+        ("Reintegro laboral", reintegro_laboral),
+        ("Legajo", legajo),
+        ("Email", email),
+        ("Observaciones", row["observaciones"]),
+    ]
+    return submit_form(
+        form_key="licencia",
+        sheet_service=sheet_service,
+        drive_service=drive_service,
+        row_data=row,
+        pdf_fields=pdf_fields,
+        public_base_url=str(request.base_url).rstrip("/"),
+    )
+
+
+@app.post("/forms/81-inciso-d")
+async def submit_81_inciso_d(
+    request: Request,
+    legajo: str = Form(...),
+    fecha_solicitud_permiso: str = Form(...),
+    fecha_solicitud_para_el_dia: str = Form(...),
+    motivos: str = Form(...),
+    name: str = Form(...),
+    apellido: str = Form(...),
+    email: str = Form(...),
+):
+    row = {
+        "legajo": legajo.strip(),
+        "fecha_solicitud_permiso": fecha_solicitud_permiso.strip(),
+        "fecha_solicitud_para_el_dia": fecha_solicitud_para_el_dia.strip(),
+        "motivos": motivos.strip(),
+        "name": name.strip(),
+        "apellido": apellido.strip(),
+        "email": email.strip(),
+        "hora_envio": now_stamp(),
+        "Envio": "",
+    }
+    pdf_fields = [
+        ("Legajo", legajo),
+        ("Fecha solicitud", fecha_solicitud_permiso),
+        ("Fecha inasistencia", fecha_solicitud_para_el_dia),
+        ("Motivos", motivos),
+        ("Nombre", name),
+        ("Apellido", apellido),
+        ("Email", email),
+    ]
+    return submit_form(
+        form_key="81_inciso_d",
+        sheet_service=sheet_service,
+        drive_service=drive_service,
+        row_data=row,
+        pdf_fields=pdf_fields,
+        public_base_url=str(request.base_url).rstrip("/"),
+    )
+
+
+@app.post("/forms/81-inciso-f")
+async def submit_81_inciso_f(
+    request: Request,
+    legajo: str = Form(...),
+    fecha_solicitud: str = Form(...),
+    fecha_solicitud_permiso: str = Form(...),
+    motivos: str = Form(...),
+    name: str = Form(...),
+    apellido: str = Form(...),
+    email: str = Form(...),
+):
+    row = {
+        "legajo": legajo.strip(),
+        "fecha_solicitud": fecha_solicitud.strip(),
+        "fecha_solicitud_permiso": fecha_solicitud_permiso.strip(),
+        "motivos": motivos.strip(),
+        "name": name.strip(),
+        "apellido": apellido.strip(),
+        "email": email.strip(),
+        "hora_de_envio": now_stamp(),
+        "Envio": "",
+    }
+    pdf_fields = [
+        ("Legajo", legajo),
+        ("Fecha solicitud", fecha_solicitud),
+        ("Fecha permiso", fecha_solicitud_permiso),
+        ("Motivos", motivos),
+        ("Nombre", name),
+        ("Apellido", apellido),
+        ("Email", email),
+    ]
+    return submit_form(
+        form_key="81_inciso_f",
+        sheet_service=sheet_service,
+        drive_service=drive_service,
+        row_data=row,
+        pdf_fields=pdf_fields,
+        public_base_url=str(request.base_url).rstrip("/"),
+    )
+
+
+async def _read_upload_helper(file: UploadFile | None):
+    if file is None or not file.filename:
+        return None, None, None
+    content = await file.read()
+    if not content:
+        return None, None, None
+    return content, file.filename, file.content_type or "application/octet-stream"
+
+
 @app.post("/send_pdf_email")
 async def send_pdf_email(request: SendPdfEmailRequest):
     try:
@@ -415,6 +646,7 @@ async def get_sheet_data(request: Request):
     # o usar estos valores por defecto.
     spreadsheet_id = request.query_params.get("spreadsheet_id", "1VohQVfx1rmnV8nkT3cxQdx996bj0BkeLovAmqYZXuMA")
     range_name = request.query_params.get("range_name", "certificado_medico!A1:J")
+    form_key = "certificado_medico"
     
     DRIVE_FOLDER_ID = "1-VzmLOGyhuWp9d26VcxOdI1JL8q7c5bG"
 
@@ -465,7 +697,7 @@ async def get_sheet_data(request: Request):
             pdf_name_from_sheet = row_values[id_column_index] if id_column_index < len(row_values) else None
             
             # Usar la función auxiliar para buscar el PDF
-            pdf_drive_id = find_pdf_drive_id(pdf_name_from_sheet, pdf_name_to_id_map)
+            pdf_drive_id = resolve_pdf_ref(form_key, pdf_name_from_sheet, pdf_name_to_id_map)
             
             row_dict['pdf_drive_id'] = pdf_drive_id
             row_dict['sheet_row_number'] = sheet_row_number # Add this line
@@ -491,6 +723,7 @@ async def get_licencia_sheet_data(request: Request):
     """
     spreadsheet_id = "1VohQVfx1rmnV8nkT3cxQdx996bj0BkeLovAmqYZXuMA"
     range_name = "licencia!A1:L"
+    form_key = "licencia"
     
     DRIVE_FOLDER_ID = "13QIHa4FES-bXp0rZsc6FNpi3xgfDB7hH" # Nuevo ID de carpeta para licencias
 
@@ -541,7 +774,7 @@ async def get_licencia_sheet_data(request: Request):
             pdf_name_from_sheet = row_values[id_column_index] if id_column_index < len(row_values) else None
             
             # Usar la función auxiliar para buscar el PDF
-            pdf_drive_id = find_pdf_drive_id(pdf_name_from_sheet, pdf_name_to_id_map)
+            pdf_drive_id = resolve_pdf_ref(form_key, pdf_name_from_sheet, pdf_name_to_id_map)
             
             row_dict['pdf_drive_id'] = pdf_drive_id
             row_dict['sheet_row_number'] = sheet_row_number # Add this line
@@ -567,6 +800,7 @@ async def get_formulario_81_d_sheet_data(request: Request):
     """
     spreadsheet_id = "1VohQVfx1rmnV8nkT3cxQdx996bj0BkeLovAmqYZXuMA"
     range_name = "81_inciso_D!A1:J"
+    form_key = "81_inciso_d"
     
     DRIVE_FOLDER_ID = "1QAwBtekeHsHU-6bUjn7ug2QgSElHtC8o" # ID de carpeta para Formulario 81_inciso_D
 
@@ -617,7 +851,7 @@ async def get_formulario_81_d_sheet_data(request: Request):
             pdf_name_from_sheet = row_values[id_column_index] if id_column_index < len(row_values) else None
             
             # Usar la función auxiliar para buscar el PDF
-            pdf_drive_id = find_pdf_drive_id(pdf_name_from_sheet, pdf_name_to_id_map)
+            pdf_drive_id = resolve_pdf_ref(form_key, pdf_name_from_sheet, pdf_name_to_id_map)
             
             row_dict['pdf_drive_id'] = pdf_drive_id
             row_dict['sheet_row_number'] = sheet_row_number # Add this line
@@ -643,6 +877,7 @@ async def get_formulario_81_f_sheet_data(request: Request):
     """
     spreadsheet_id = "1VohQVfx1rmnV8nkT3cxQdx996bj0BkeLovAmqYZXuMA"
     range_name = "81_inciso_F!A1:J"
+    form_key = "81_inciso_f"
     
     DRIVE_FOLDER_ID = "1mi00TEyRbjaOosGwyFjsSo-OrFRGcF9d" # ID de carpeta para Formulario 81_inciso_F
 
@@ -693,7 +928,7 @@ async def get_formulario_81_f_sheet_data(request: Request):
             pdf_name_from_sheet = row_values[id_column_index] if id_column_index < len(row_values) else None
             
             # Usar la función auxiliar para buscar el PDF
-            pdf_drive_id = find_pdf_drive_id(pdf_name_from_sheet, pdf_name_to_id_map)
+            pdf_drive_id = resolve_pdf_ref(form_key, pdf_name_from_sheet, pdf_name_to_id_map)
             
             row_dict['pdf_drive_id'] = pdf_drive_id
             row_dict['sheet_row_number'] = sheet_row_number # Add this line

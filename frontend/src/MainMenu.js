@@ -2,22 +2,22 @@ import React from 'react';
 import './MainMenu.css';
 
 function MainMenu({ onSelectModule }) {
-  const modules = [
-    'Certificado Medico',
-    'Licencia',
-    'Formulario 81_inciso_D',
-    'Formulario 81_inciso_F'
+  const boards = [
+    { label: 'Pedidos Certificado Médico', module: 'Certificado Medico' },
+    { label: 'Pedidos Licencia', module: 'Licencia' },
+    { label: 'Pedidos 81 Inciso D', module: 'Formulario 81_inciso_D' },
+    { label: 'Pedidos 81 Inciso F', module: 'Formulario 81_inciso_F' },
   ];
 
   return (
     <div className="main-menu-container">
-      {modules.map(moduleName => (
+      {boards.map((item) => (
         <button
-          key={moduleName}
+          key={item.module}
           className="module-button"
-          onClick={() => onSelectModule(moduleName)}
+          onClick={() => onSelectModule(item.module)}
         >
-          {moduleName}
+          {item.label}
         </button>
       ))}
     </div>
