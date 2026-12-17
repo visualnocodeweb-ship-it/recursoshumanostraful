@@ -332,6 +332,49 @@ def get_pdf_bytes_for_send(sheet_service, pdf_drive_id: str | None, sheet_name: 
     return regenerate_pdf_bytes(sheet_service, sheet_name, sheet_row_number, show_aprobado=True)
 
 
+def find_sheet_row_number_by_id(sheet_service, form_key: str, record_id: str) -> int | None:
+    config = FORM_CONFIG.get(form_key)
+    if not config or sheet_service is None:
+        return None
+    result = sheet_service.spreadsheets().values().get(
+        spreadsheetId=SPREADSHEET_ID,
+        range=config["range"],
+    ).execute()
+    values = result.get("values") or []
+    if len(values) < 2:
+        return None
+    headers = [str(h).strip().lower() for h in values[0]]
+    try:
+        id_idx = headers.index("id")
+    except ValueError:
+        return None
+    target = str(record_id).strip()
+    for offset, row in enumerate(values[1:]):
+        cell = row[id_idx] if id_idx < len(row) else ""
+        if str(cell).strip() == target:
+            return offset + 2
+    return None
+
+
+def get_or_build_pdf_by_id(sheet_service, form_key: str, record_id: str, *, show_aprobado: bool = True) -> bytes:
+    path = local_pdf_path(form_key, str(record_id))
+    # Comprobante en disco solo si pedimos sin APROBADO; con APROBADO siempre regeneramos fresco.
+    if not show_aprobado and path.exists():
+        return path.read_bytes()
+    config = FORM_CONFIG.get(form_key)
+    if not config:
+        raise FileNotFoundError(f"Formulario desconocido: {form_key}")
+    row_number = find_sheet_row_number_by_id(sheet_service, form_key, record_id)
+    if not row_number:
+        raise FileNotFoundError(f"No se encontró el registro id={record_id}")
+    return regenerate_pdf_bytes(
+        sheet_service,
+        config["sheet"],
+        row_number,
+        show_aprobado=show_aprobado,
+    )
+
+
 def _send_resend_email(
     *,
     to: str | list[str],

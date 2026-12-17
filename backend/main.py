@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
@@ -21,9 +21,11 @@ from fastapi.staticfiles import StaticFiles
 from form_service import (
     PDF_ROOT,
     ATTACH_ROOT,
+    FORM_CONFIG,
     ensure_storage,
     fallback_local_pdf_token,
     find_local_pdf_token,
+    get_or_build_pdf_by_id,
     get_pdf_bytes_for_send,
     now_stamp,
     regenerate_pdf_bytes,
@@ -412,6 +414,30 @@ class SendPdfEmailRequest(BaseModel):
 @app.get("/")
 async def read_root_test():
     return {"message": "Test root endpoint reached successfully!"}
+
+
+@app.get("/forms/pdf/{form_key}/{record_id}")
+async def get_form_pdf(form_key: str, record_id: str, aprobado: bool = True):
+    """Sirve el PDF regenerándolo si el archivo local ya no existe (Render)."""
+    if form_key not in FORM_CONFIG:
+        raise HTTPException(status_code=404, detail="Formulario desconocido.")
+    try:
+        pdf_bytes = get_or_build_pdf_by_id(
+            sheet_service,
+            form_key,
+            record_id,
+            show_aprobado=aprobado,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"No se pudo generar el PDF: {exc}") from exc
+    filename = f"{'Autorizacion' if aprobado else 'Comprobante'}_{form_key}_{record_id}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
 
 @app.post("/forms/certificado-medico")
 async def submit_certificado_medico(
