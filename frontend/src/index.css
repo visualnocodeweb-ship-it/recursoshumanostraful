@@ -4,10 +4,10 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background:
-    radial-gradient(circle at 12% 10%, rgba(52, 152, 219, 0.16), transparent 35%),
-    radial-gradient(circle at 88% 0%, rgba(44, 62, 80, 0.1), transparent 32%),
-    #eef3f7;
-  color: #333; /* Darker default text for better contrast */
+    radial-gradient(circle at 12% 8%, rgba(94, 196, 196, 0.28), transparent 38%),
+    radial-gradient(circle at 88% 0%, rgba(125, 178, 232, 0.22), transparent 36%),
+    #eaf5f6;
+  color: #0f4c5c;
 }
 
 code {
@@ -17,17 +17,17 @@ code {
 
 /* Custom CSS Variables for Corporate Look (Revised) */
 :root {
-  --primary-color: #2c3e50; /* Dark Slate Blue for header */
-  --primary-dark: #1d2b3a; /* Darker shade for hover effects */
-  --secondary-color: #7f8c8d; /* Muted Grey for secondary text */
-  --accent-color: #3498db; /* A professional blue for accents */
-  --background-light: #ffffff; /* White */
-  --background-grey: #ecf0f1; /* Even lighter grey */
-  --text-dark: #2c3e50; /* Dark text matching the primary color */
-  --border-color: #dce4e8; /* Light border color */
-  --shadow-light: rgba(44, 62, 80, 0.1); /* Shadow based on primary color */
-  --header-height: 60px; /* Standard corporate header height */
-  --card-background: #ffffff;
-  --card-border: #dce4e8;
-  --card-shadow: rgba(44, 62, 80, 0.1);
+  --primary-color: #1f6f78;
+  --primary-dark: #16565d;
+  --secondary-color: #5a7d88;
+  --accent-color: #3cb8b4;
+  --background-light: #ffffff;
+  --background-grey: #eaf5f6;
+  --text-dark: #0f4c5c;
+  --border-color: #cfe4e6;
+  --shadow-light: rgba(45, 110, 130, 0.12);
+  --header-height: 60px;
+  --card-background: rgba(255, 255, 255, 0.78);
+  --card-border: rgba(255, 255, 255, 0.7);
+  --card-shadow: rgba(45, 110, 130, 0.1);
 }

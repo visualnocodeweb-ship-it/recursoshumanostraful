@@ -3,7 +3,12 @@
 }
 
 .App-header {
-  background-color: var(--primary-color); /* Dark Slate Blue */
+  background: linear-gradient(
+    120deg,
+    rgba(31, 111, 120, 0.92) 0%,
+    rgba(42, 143, 154, 0.88) 55%,
+    rgba(60, 184, 180, 0.85) 100%
+  );
   min-height: var(--header-height);
   height: auto;
   padding: 10px 24px;
@@ -12,9 +17,11 @@
   justify-content: space-between;
   gap: 16px;
   color: #ffffff;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  margin-bottom: 30px;
+  box-shadow: 0 8px 24px rgba(31, 111, 120, 0.18);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  margin-bottom: 20px;
 }
 
 .header-brand {
