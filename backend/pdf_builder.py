@@ -127,6 +127,7 @@ def build_authorization_pdf(
     footer_note: str | None = None,
     attachment_image: bytes | None = None,
     attachment_url: str | None = None,
+    show_aprobado: bool = True,
 ) -> bytes:
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=A4)
@@ -156,27 +157,32 @@ def build_authorization_pdf(
         c.setFillColorRGB(0, 0, 0)
         y -= 0.6 * cm
 
-    # Escudo chico cerca del sello APROBADO (como los PDF viejos)
-    escudo = _load_logo_reader(LOGO_ESCUDO)
-    if escudo is not None:
-        try:
-            c.drawImage(
-                escudo,
-                width - 4.4 * cm,
-                4.7 * cm,
-                width=2.6 * cm,
-                height=2.6 * cm,
-                preserveAspectRatio=True,
-            )
-        except Exception:
-            pass
-
-    _draw_aprobado_stamp(c, width)
+    if show_aprobado:
+        # Escudo chico cerca del sello APROBADO (solo autorización desde el tablero)
+        escudo = _load_logo_reader(LOGO_ESCUDO)
+        if escudo is not None:
+            try:
+                c.drawImage(
+                    escudo,
+                    width - 4.4 * cm,
+                    4.7 * cm,
+                    width=2.6 * cm,
+                    height=2.6 * cm,
+                    preserveAspectRatio=True,
+                )
+            except Exception:
+                pass
+        _draw_aprobado_stamp(c, width)
 
     c.setFont("Helvetica", 8)
     c.setFillColorRGB(0.4, 0.4, 0.4)
     stamp = datetime.now().strftime("%d/%m/%Y %H:%M")
-    note = footer_note or "Documento generado por Recursos Humanos Traful."
+    if footer_note:
+        note = footer_note
+    elif show_aprobado:
+        note = "Documento generado por Recursos Humanos Traful."
+    else:
+        note = "Comprobante de carga. Este documento NO es una autorización."
     c.drawString(1.5 * cm, 1.2 * cm, note)
     c.drawRightString(width - 1.5 * cm, 1.2 * cm, stamp)
 

@@ -5,16 +5,34 @@ from __future__ import annotations
 import base64
 import io
 import mimetypes
+import os
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import requests
+import resend
 from fastapi import HTTPException, UploadFile
 from PIL import Image
 
 from pdf_builder import build_authorization_pdf
+
+ADMIN_BOARD_URL = os.getenv("ADMIN_BOARD_URL", "https://frontend-hxrk.onrender.com/")
+ADMIN_NOTIFY_EMAILS = [
+    e.strip()
+    for e in os.getenv(
+        "ADMIN_NOTIFY_EMAILS",
+        "comisiondefomentovillatraful@gmail.com,rrhhtraful@gmail.com",
+    ).split(",")
+    if e.strip()
+]
+FORM_LABELS = {
+    "certificado_medico": "Certificado Médico",
+    "licencia": "Licencia",
+    "81_inciso_d": "Formulario 81 Inciso D",
+    "81_inciso_f": "Formulario 81 Inciso F",
+}
 
 # Google Sheets limita celdas ~50k caracteres. Guardamos la imagen comprimida
 # como data URI para que sobreviva redeploys de Render (disco efímero).
@@ -262,7 +280,13 @@ def _pdf_fields_from_row(form_key: str, row: dict[str, Any]) -> list[tuple[str, 
     return [(k, str(v or "")) for k, v in row.items() if k not in ("pdf_drive_id", "sheet_row_number")]
 
 
-def regenerate_pdf_bytes(sheet_service, sheet_name: str, sheet_row_number: int) -> bytes:
+def regenerate_pdf_bytes(
+    sheet_service,
+    sheet_name: str,
+    sheet_row_number: int,
+    *,
+    show_aprobado: bool = True,
+) -> bytes:
     form_key = SHEET_NAME_TO_FORM.get(sheet_name)
     if not form_key:
         raise RuntimeError(f"Hoja no soportada para regenerar PDF: {sheet_name}")
@@ -286,28 +310,115 @@ def regenerate_pdf_bytes(sheet_service, sheet_name: str, sheet_row_number: int) 
     }
     image_bytes = load_attachment_bytes(row.get("certificado_adjunto"))
     fields = [("ID", str(row.get("id") or "")), *_pdf_fields_from_row(form_key, row)]
+    title = config["pdf_title"] if show_aprobado else f"Comprobante - {FORM_LABELS.get(form_key, form_key)}"
     pdf_bytes = build_authorization_pdf(
-        title=config["pdf_title"],
+        title=title,
         fields=fields,
         attachment_image=image_bytes,
+        show_aprobado=show_aprobado,
     )
-    # Cache local si el disco existe
-    ensure_storage()
-    row_id = str(row.get("id") or "").strip()
-    if row_id:
-        local_pdf_path(form_key, row_id).write_bytes(pdf_bytes)
+    # Cache local solo para comprobantes (sin APROBADO). La autorización se regenera siempre.
+    if not show_aprobado:
+        ensure_storage()
+        row_id = str(row.get("id") or "").strip()
+        if row_id:
+            local_pdf_path(form_key, row_id).write_bytes(pdf_bytes)
     return pdf_bytes
 
 
 def get_pdf_bytes_for_send(sheet_service, pdf_drive_id: str | None, sheet_name: str, sheet_row_number: int) -> bytes:
-    if pdf_drive_id and str(pdf_drive_id).startswith("local:"):
-        try:
-            return resolve_local_pdf_bytes(pdf_drive_id)
-        except FileNotFoundError:
-            return regenerate_pdf_bytes(sheet_service, sheet_name, sheet_row_number)
-    if not pdf_drive_id:
-        return regenerate_pdf_bytes(sheet_service, sheet_name, sheet_row_number)
-    raise RuntimeError("PDF de Drive debe resolverse en main.py")
+    # Desde el tablero siempre se regenera CON sello APROBADO.
+    del pdf_drive_id
+    return regenerate_pdf_bytes(sheet_service, sheet_name, sheet_row_number, show_aprobado=True)
+
+
+def _send_resend_email(
+    *,
+    to: str | list[str],
+    subject: str,
+    html: str,
+    pdf_bytes: bytes | None = None,
+    filename: str = "comprobante.pdf",
+) -> None:
+    api_key = os.getenv("RESEND_API_KEY")
+    from_email = os.getenv("RESEND_FROM_EMAIL")
+    if not api_key or not from_email:
+        print("NOTIFY: faltan RESEND_API_KEY o RESEND_FROM_EMAIL; no se envía correo.")
+        return
+    resend.api_key = api_key
+    payload: dict[str, Any] = {
+        "from": from_email,
+        "to": to if isinstance(to, list) else [to],
+        "subject": subject,
+        "html": html,
+    }
+    if pdf_bytes:
+        payload["attachments"] = [
+            {
+                "filename": filename,
+                "content": base64.b64encode(pdf_bytes).decode("utf-8"),
+            }
+        ]
+    result = resend.Emails.send(payload)
+    email_id = result.get("id") if isinstance(result, dict) else None
+    print(f"NOTIFY: email enviado a {to} id={email_id}")
+
+
+def notify_form_submission(
+    *,
+    form_key: str,
+    new_id: str,
+    recipient_email: str,
+    person_name: str,
+    pdf_comprobante: bytes,
+) -> None:
+    label = FORM_LABELS.get(form_key, form_key)
+    board = ADMIN_BOARD_URL
+
+    # 1) Comprobante al usuario que cargó (SIN APROBADO)
+    user_html = f"""
+    <p>Hola {person_name or ''},</p>
+    <p>Recibimos correctamente tu formulario de <strong>{label}</strong> (ID {new_id}).</p>
+    <p>Adjuntamos un <strong>comprobante PDF</strong> con los datos que completaste.
+    Este comprobante <strong>no es una autorización</strong>: solo confirma que tu solicitud fue cargada.</p>
+    <p>El área de Recursos Humanos revisará tu pedido. Si corresponde, te enviarán la autorización oficial
+    (ese documento sí lleva sello APROBADO).</p>
+    <p>Saludos,<br/>Comisión de Fomento Villa Traful — Recursos Humanos</p>
+    """
+    try:
+        _send_resend_email(
+            to=recipient_email,
+            subject=f"Comprobante de carga — {label} (ID {new_id})",
+            html=user_html,
+            pdf_bytes=pdf_comprobante,
+            filename=f"Comprobante_{label.replace(' ', '_')}_{new_id}.pdf",
+        )
+    except Exception as exc:
+        print(f"NOTIFY: error enviando comprobante al usuario: {exc}")
+
+    # 2) Aviso a administración
+    if not ADMIN_NOTIFY_EMAILS:
+        return
+    admin_html = f"""
+    <p>Usted recibió un formulario de <strong>{label}</strong> para revisar.</p>
+    <p><strong>ID:</strong> {new_id}<br/>
+    <strong>Solicitante:</strong> {person_name or '-'}<br/>
+    <strong>Email:</strong> {recipient_email}</p>
+    <p>Ingrese al tablero de Recursos Humanos para ver los datos y, si corresponde,
+    enviar la autorización con sello APROBADO:</p>
+    <p><a href="{board}">{board}</a></p>
+    <p>Saludos,<br/>Sistema RRHH Traful</p>
+    """
+    try:
+        _send_resend_email(
+            to=ADMIN_NOTIFY_EMAILS,
+            subject=f"Nuevo formulario para revisar — {label} (ID {new_id})",
+            html=admin_html,
+            pdf_bytes=pdf_comprobante,
+            filename=f"Comprobante_{label.replace(' ', '_')}_{new_id}.pdf",
+        )
+    except Exception as exc:
+        print(f"NOTIFY: error enviando aviso a administración: {exc}")
 
 
 def _next_numeric_id(sheet_service, range_name: str, id_header: str = "id") -> str:
@@ -378,11 +489,14 @@ def submit_form(
         elif "certificado_adjunto" in config["headers"]:
             row_data["certificado_adjunto"] = attachment_url
 
+    # Comprobante de carga: SIN sello APROBADO (el APROBADO solo sale desde el tablero).
+    comprobante_title = f"Comprobante - {FORM_LABELS.get(form_key, form_key)}"
     pdf_bytes = build_authorization_pdf(
-        title=config["pdf_title"],
+        title=comprobante_title,
         fields=[("ID", new_id), *pdf_fields],
         attachment_image=image_for_pdf,
         attachment_url=None if image_for_pdf else (attachment_url or None),
+        show_aprobado=False,
     )
     pdf_path = local_pdf_path(form_key, new_id)
     pdf_path.write_bytes(pdf_bytes)
@@ -396,10 +510,21 @@ def submit_form(
         body={"values": [ordered_row]},
     ).execute()
 
+    person_name = f"{row_data.get('name', '')} {row_data.get('apellido', '')}".strip()
+    recipient_email = str(row_data.get("email") or "").strip()
+    if recipient_email:
+        notify_form_submission(
+            form_key=form_key,
+            new_id=new_id,
+            recipient_email=recipient_email,
+            person_name=person_name,
+            pdf_comprobante=pdf_bytes,
+        )
+
     return {
         "ok": True,
         "id": new_id,
         "pdf_drive_id": local_pdf_token(form_key, new_id),
         "pdf_url": f"{public_base_url.rstrip('/')}/files/pdfs/{form_key}/{new_id}.pdf",
-        "message": "Formulario enviado correctamente. Se generó el PDF de autorización.",
+        "message": "Formulario enviado correctamente. Se envió el comprobante por email.",
     }

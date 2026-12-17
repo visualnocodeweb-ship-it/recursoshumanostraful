@@ -30,3 +30,7 @@ services:
         sync: false
       - key: RESEND_FROM_EMAIL
         sync: false
+      - key: ADMIN_BOARD_URL
+        value: "https://frontend-hxrk.onrender.com/"
+      - key: ADMIN_NOTIFY_EMAILS
+        value: "comisiondefomentovillatraful@gmail.com,rrhhtraful@gmail.com"
