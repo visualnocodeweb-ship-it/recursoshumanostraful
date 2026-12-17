@@ -161,7 +161,7 @@ function LicenciaData({ onBackToMenu }) { // Accept onBackToMenu prop
     const fetchLicenciaData = async () => {
       try {
         const spreadsheetId = '1VohQVfx1rmnV8nkT3cxQdx996bj0BkeLovAmqYZXuMA'; // Tu ID de Google Sheet
-        const rangeName = 'licencia!A1:L'; // Nombre de hoja y rango para Licencia
+        const rangeName = 'licencia!A1:V'; // Incluye columnas Fluent (desde/hasta reales)
 
         const requestUrl = `${API_URL}/sheets/licencia-data?spreadsheet_id=${spreadsheetId}&range_name=${rangeName}`;
 

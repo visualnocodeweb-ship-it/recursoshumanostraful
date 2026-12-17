@@ -27,6 +27,7 @@ from form_service import (
     ensure_storage,
     fallback_local_pdf_token,
     find_local_pdf_token,
+    format_display_date,
     get_or_build_pdf_by_id,
     get_pdf_bytes_for_send,
     get_sheet_row_by_id,
@@ -578,14 +579,15 @@ async def submit_licencia(
         "hora_creado_formulario": now_stamp(),
     }
     pdf_fields = [
-        ("Fecha", fecha),
+        ("Fecha de solicitud", format_display_date(fecha)),
         ("Nombre", name),
         ("Apellido", apellido),
         ("CUIL", cuil),
         ("Artículo solicitado", articulo_solicitado),
         ("Cantidad de días", cantidad_dias),
-        ("Desde", desde),
-        ("Reintegro laboral", reintegro_laboral),
+        ("Desde", format_display_date(desde)),
+        ("Hasta / Reintegro", format_display_date(reintegro_laboral)),
+        ("Año de licencia", anio_licencia),
         ("Legajo", legajo),
         ("Email", email),
         ("Observaciones", row["observaciones"]),
@@ -813,7 +815,7 @@ async def get_licencia_sheet_data(request: Request):
     de forma eficiente.
     """
     spreadsheet_id = "1VohQVfx1rmnV8nkT3cxQdx996bj0BkeLovAmqYZXuMA"
-    range_name = "licencia!A1:L"
+    range_name = "licencia!A1:V"
     form_key = "licencia"
     
     DRIVE_FOLDER_ID = "13QIHa4FES-bXp0rZsc6FNpi3xgfDB7hH" # Nuevo ID de carpeta para licencias

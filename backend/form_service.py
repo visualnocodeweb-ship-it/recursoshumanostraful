@@ -73,7 +73,8 @@ FORM_CONFIG = {
     },
     "licencia": {
         "sheet": "licencia",
-        "range": "licencia!A1:L",
+        # A1:V incluye columnas viejas de Fluent (articulo, licencia a partir de, etc.)
+        "range": "licencia!A1:V",
         "drive_folder_id": "13QIHa4FES-bXp0rZsc6FNpi3xgfDB7hH",
         "headers": [
             "fecha",
@@ -279,6 +280,39 @@ def title_case_name(value: str | None) -> str:
     return " ".join(part[:1].upper() + part[1:].lower() if part else "" for part in text.split())
 
 
+def _row_get(row: dict[str, Any], *keys: str) -> str:
+    """Busca un valor probando varios nombres de columna (Fluent + formularios nuevos)."""
+    lowered = {str(k).strip().lower(): v for k, v in row.items()}
+    for key in keys:
+        value = lowered.get(key.lower())
+        if value is None:
+            continue
+        text = str(value).strip()
+        if text:
+            return text
+    return ""
+
+
+def format_display_date(value: str | None) -> str:
+    """Normaliza fechas a DD/MM/AAAA cuando se puede."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    # 2026-03-20 (input date HTML)
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", text)
+    if m:
+        return f"{m.group(3)}/{m.group(2)}/{m.group(1)}"
+    # 14.12.2026 12:00 PM / 14.12.2026
+    m = re.match(r"^(\d{1,2})[./](\d{1,2})[./](\d{4})", text)
+    if m:
+        return f"{int(m.group(1)):02d}/{int(m.group(2)):02d}/{m.group(3)}"
+    # 04/01/2027
+    m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", text)
+    if m:
+        return f"{int(m.group(1)):02d}/{int(m.group(2)):02d}/{m.group(3)}"
+    return text
+
+
 def _format_pdf_fields(fields: list[tuple[str, str]]) -> list[tuple[str, str]]:
     name_labels = {"nombre", "apellido"}
     formatted: list[tuple[str, str]] = []
@@ -302,15 +336,43 @@ def _pdf_fields_from_row(form_key: str, row: dict[str, Any]) -> list[tuple[str, 
             ("Email", str(row.get("email") or "")),
         ]
     elif form_key == "licencia":
+        fecha_solicitud = format_display_date(_row_get(row, "fecha"))
+        desde = format_display_date(
+            _row_get(row, "desde", "licencia a partir de", "licencia a partir del dia")
+        )
+        hasta = format_display_date(
+            _row_get(row, "hasta", "reintegro laboral", "reintegro")
+        )
+        solicito = _row_get(row, "solicito", "articulo solicitado", "artículo solicitado")
+        cantidad_dias = _row_get(row, "cantidad de dias", "cantidad de días")
+        anio = _row_get(row, "año de licencia", "anio de licencia", "anio_licencia")
+        dias_viaje = _row_get(row, "solicito dias de viaje", "días de viaje", "dias_viaje")
+        provincia = _row_get(row, "provincia, localidad", "provincia/localidad", "provincia_localidad")
+        observaciones = _row_get(row, "observaciones")
+        extra_bits = []
+        if cantidad_dias:
+            extra_bits.append(f"Cantidad de días: {cantidad_dias}")
+        if dias_viaje:
+            extra_bits.append(f"Días de viaje: {dias_viaje}")
+        if anio:
+            extra_bits.append(f"Año licencia: {anio}")
+        if provincia:
+            extra_bits.append(f"Provincia/Localidad: {provincia}")
+        if extra_bits and not observaciones:
+            observaciones = " | ".join(extra_bits)
+        elif extra_bits and observaciones:
+            observaciones = f"{observaciones} | " + " | ".join(extra_bits)
         fields = [
-            ("Fecha", str(row.get("fecha") or "")),
+            ("Fecha de solicitud", fecha_solicitud),
             ("Nombre", str(row.get("name") or "")),
             ("Apellido", str(row.get("apellido") or "")),
-            ("CUIL/DNI", str(row.get("dni") or "")),
-            ("Solicito", str(row.get("solicito") or "")),
-            ("Desde", str(row.get("desde") or "")),
-            ("Hasta", str(row.get("hasta") or "")),
-            ("Observaciones", str(row.get("observaciones") or "")),
+            ("CUIL/DNI", _row_get(row, "dni", "cuil")),
+            ("Artículo solicitado", solicito),
+            ("Desde", desde),
+            ("Hasta / Reintegro", hasta),
+            ("Cantidad de días", cantidad_dias),
+            ("Año de licencia", anio),
+            ("Observaciones", observaciones),
             ("Legajo", str(row.get("legajo") or "")),
             ("Email", str(row.get("email") or "")),
         ]

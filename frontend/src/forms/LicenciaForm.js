@@ -75,8 +75,8 @@ function LicenciaForm({ onBack }) {
         </div>
 
         <div className="public-form-field">
-          <label htmlFor="desde">Licencia a partir del día</label>
-          <input id="desde" name="desde" type="date" />
+          <label htmlFor="desde">Licencia a partir del día (Desde)</label>
+          <input id="desde" name="desde" type="date" required />
         </div>
 
         <div className="public-form-field">
@@ -106,8 +106,8 @@ function LicenciaForm({ onBack }) {
         </div>
 
         <div className="public-form-field">
-          <label htmlFor="reintegro_laboral">Reintegro Laboral</label>
-          <input id="reintegro_laboral" name="reintegro_laboral" type="date" />
+          <label htmlFor="reintegro_laboral">Reintegro Laboral (Hasta)</label>
+          <input id="reintegro_laboral" name="reintegro_laboral" type="date" required />
         </div>
 
         <div className="public-form-field">
