@@ -135,23 +135,26 @@ def build_authorization_pdf(
     y = _draw_header(c, width, height, title)
     y = _draw_fields(c, y, fields)
 
-    if attachment_url:
+    if attachment_image:
+        # La imagen va embebida en el PDF (no usar URL larga: al cortarse el link da 404).
+        y = _draw_attachment_image(c, y, width, attachment_image)
+    elif attachment_url:
         c.setFont("Helvetica-Bold", 11)
         c.drawString(2 * cm, y, "Adjunto certificado:")
-        y -= 0.5 * cm
+        y -= 0.55 * cm
         c.setFont("Helvetica", 9)
         c.setFillColorRGB(0.1, 0.3, 0.7)
-        url = attachment_url
-        while url:
-            chunk = url[:90]
-            url = url[90:]
-            c.drawString(2 * cm, y, chunk)
-            y -= 0.4 * cm
+        # Link PDF real con la URL completa (sin partir el texto clickeable).
+        link_label = "Abrir imagen adjunta"
+        c.drawString(2 * cm, y, link_label)
+        label_w = c.stringWidth(link_label, "Helvetica", 9)
+        c.linkURL(
+            attachment_url,
+            (2 * cm, y - 0.1 * cm, 2 * cm + label_w, y + 0.35 * cm),
+            relative=0,
+        )
         c.setFillColorRGB(0, 0, 0)
-        y -= 0.2 * cm
-
-    if attachment_image:
-        y = _draw_attachment_image(c, y, width, attachment_image)
+        y -= 0.6 * cm
 
     # Escudo chico cerca del sello APROBADO (como los PDF viejos)
     escudo = _load_logo_reader(LOGO_ESCUDO)
